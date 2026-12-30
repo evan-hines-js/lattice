@@ -15,13 +15,10 @@
 use std::collections::VecDeque;
 use std::path::Path;
 
-use burn::backend::ndarray::NdArray;
-use burn::backend::Autodiff;
-use burn::module::{AutodiffModule, Module};
-use burn::optim::adaptor::OptimizerAdaptor;
-use burn::optim::{Adam, AdamConfig, GradientsParams, Optimizer};
-use burn::record::{FullPrecisionSettings, Record};
-use burn::tensor::Tensor;
+use burn::module::Module;
+use burn::optim::{AdamConfig, GradientsParams, ModuleOptimizer};
+use burn::store::ModuleRecord;
+use burn::tensor::{Device, Tensor};
 use rand::prelude::IndexedRandom;
 use tracing::{info, warn};
 
@@ -32,19 +29,16 @@ use crate::config::{
 };
 use crate::model::GpuAnomalyModel;
 
-type TrainBackend = Autodiff<NdArray>;
-type NdDevice = <NdArray as burn::tensor::backend::Backend>::Device;
-
 const CHECKPOINT_FILENAME: &str = "model.json";
 const CHECKPOINT_TMP_FILENAME: &str = "model.tmp.json";
 
 /// Online trainer that continuously learns "normal" GPU behaviour from
 /// the live DCGM stream and produces anomaly scores via reconstruction error.
 pub struct OnlineTrainer {
-    model: GpuAnomalyModel<TrainBackend>,
+    model: GpuAnomalyModel,
     /// Cached `.valid()` snapshot used for inference-only scoring.
-    inference_model: Option<GpuAnomalyModel<NdArray>>,
-    optim: OptimizerAdaptor<Adam, GpuAnomalyModel<TrainBackend>, TrainBackend>,
+    inference_model: Option<GpuAnomalyModel>,
+    optim: ModuleOptimizer,
     replay_buffer: VecDeque<Vec<f32>>,
     step_count: u64,
     scrape_count: u64,
@@ -61,9 +55,10 @@ pub struct OnlineTrainer {
 
 impl OnlineTrainer {
     /// Create a new trainer for the given GPU count and window length.
-    pub fn new(num_gpus: usize, seq_len: usize, device: &NdDevice) -> Self {
+    pub fn new(num_gpus: usize, seq_len: usize, device: &Device) -> Self {
         let input_dim = num_gpus * crate::config::FEATURES_PER_GPU;
-        let model = GpuAnomalyModel::<TrainBackend>::new(device, num_gpus);
+        let train_device = device.clone().autodiff();
+        let model = GpuAnomalyModel::new(&train_device, num_gpus);
         let optim = AdamConfig::new().init();
 
         Self {
@@ -82,7 +77,7 @@ impl OnlineTrainer {
     }
 
     /// Process one scrape window. Returns `Some(score)` after warmup, `None` during warmup.
-    pub fn step(&mut self, window_data: &[f32], device: &NdDevice) -> Option<f32> {
+    pub fn step(&mut self, window_data: &[f32], device: &Device) -> Option<f32> {
         // Validate input — reject NaN/Inf entirely. Return None rather than
         // scoring corrupt data (a NaN score would poison the EMA scorer forever).
         if window_data.iter().any(|v| !v.is_finite()) {
@@ -119,7 +114,7 @@ impl OnlineTrainer {
     }
 
     /// Run a single training step on the given window data, plus replay samples.
-    fn train_step(&mut self, window_data: &[f32], current_score: Option<f32>, device: &NdDevice) {
+    fn train_step(&mut self, window_data: &[f32], current_score: Option<f32>, device: &Device) {
         let in_cold_start = self.cold_start_remaining > 0;
 
         // After warmup (and after cold-start grace), skip training on anomalous windows
@@ -179,8 +174,9 @@ impl OnlineTrainer {
     }
 
     /// Run forward + backward + optimizer step on a single window.
-    fn train_on_window(&mut self, data: &[f32], device: &NdDevice) {
-        let input = Tensor::<TrainBackend, 1>::from_floats(data, device).reshape([
+    fn train_on_window(&mut self, data: &[f32], device: &Device) {
+        let train_device = device.clone().autodiff();
+        let input = Tensor::<1>::from_floats(data, &train_device).reshape([
             1,
             self.seq_len,
             self.input_dim,
@@ -197,9 +193,9 @@ impl OnlineTrainer {
     }
 
     /// Score a window using the cached inference model (no autodiff overhead).
-    fn cached_score(&self, window_data: &[f32], device: &NdDevice) -> Option<f32> {
+    fn cached_score(&self, window_data: &[f32], device: &Device) -> Option<f32> {
         let inference = self.inference_model.as_ref()?;
-        let tensor = Tensor::<NdArray, 1>::from_floats(window_data, device).reshape([
+        let tensor = Tensor::<1>::from_floats(window_data, device).reshape([
             1,
             self.seq_len,
             self.input_dim,
@@ -221,11 +217,8 @@ impl OnlineTrainer {
         let final_path = dir.join(CHECKPOINT_FILENAME);
 
         let inference = self.model.valid();
-        let record = inference.into_record();
-        let item = record.into_item::<FullPrecisionSettings>();
-        let json = serde_json::to_vec(&item)?;
+        inference.into_record().save(&tmp_path)?;
 
-        std::fs::write(&tmp_path, &json)?;
         std::fs::rename(&tmp_path, &final_path)?;
 
         info!(step = self.step_count, "saved model checkpoint");
@@ -234,12 +227,12 @@ impl OnlineTrainer {
 
     /// Attempt to load a checkpoint. Returns true if successful.
     /// Only model weights are restored — optimizer state starts fresh.
-    pub fn load_checkpoint(&mut self, device: &NdDevice) -> bool {
+    pub fn load_checkpoint(&mut self, device: &Device) -> bool {
         self.load_checkpoint_from(Path::new(CHECKPOINT_DIR), device)
     }
 
     /// Load checkpoint from a specific directory (for testing).
-    fn load_checkpoint_from(&mut self, dir: &Path, device: &NdDevice) -> bool {
+    fn load_checkpoint_from(&mut self, dir: &Path, device: &Device) -> bool {
         let model_path = dir.join(CHECKPOINT_FILENAME);
         match Self::try_load_model(&model_path, self.input_dim, device) {
             Ok((inference, train)) => {
@@ -261,31 +254,17 @@ impl OnlineTrainer {
     fn try_load_model(
         path: &Path,
         input_dim: usize,
-        device: &NdDevice,
-    ) -> anyhow::Result<(GpuAnomalyModel<NdArray>, GpuAnomalyModel<TrainBackend>)> {
-        let data = std::fs::read(path)?;
+        device: &Device,
+    ) -> anyhow::Result<(GpuAnomalyModel, GpuAnomalyModel)> {
         let num_gpus = input_dim / crate::config::FEATURES_PER_GPU;
+        let record = ModuleRecord::load(path)?;
 
-        // Checkpoint is serialized from NdArray record (via model.valid())
-        type NdRecord = <GpuAnomalyModel<NdArray> as Module<NdArray>>::Record;
-        type NdRecordItem = <NdRecord as Record<NdArray>>::Item<FullPrecisionSettings>;
+        // Load inference model on the plain device.
+        let inference = GpuAnomalyModel::new(device, num_gpus).load_record(record.clone());
 
-        // Load inference model (NdArray)
-        let item: NdRecordItem = serde_json::from_slice(&data)?;
-        let nd_record = NdRecord::from_item::<FullPrecisionSettings>(item, device);
-        let inference = GpuAnomalyModel::<NdArray>::new(device, num_gpus).load_record(nd_record);
-
-        // Load training model: deserialize the same JSON into the Autodiff record.
-        // Autodiff<NdArray> and NdArray records have identical serialized forms, but
-        // are distinct Rust types, so we must deserialize separately.
-        // TODO: burn doesn't expose NdArray→Autodiff record conversion; revisit if
-        // a future version adds AutodiffModule::from_inner() or similar.
-        type AdRecord = <GpuAnomalyModel<TrainBackend> as Module<TrainBackend>>::Record;
-        type AdRecordItem = <AdRecord as Record<TrainBackend>>::Item<FullPrecisionSettings>;
-
-        let ad_item: AdRecordItem = serde_json::from_slice(&data)?;
-        let ad_record = AdRecord::from_item::<FullPrecisionSettings>(ad_item, device);
-        let train = GpuAnomalyModel::<TrainBackend>::new(device, num_gpus).load_record(ad_record);
+        // Load training model on the autodiff device.
+        let train_device = device.clone().autodiff();
+        let train = GpuAnomalyModel::new(&train_device, num_gpus).load_record(record);
 
         Ok((inference, train))
     }
