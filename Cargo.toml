@@ -117,13 +117,13 @@ lattice-rook = { path = "crates/lattice-rook" }
 good_lp = { version = "1.15", default-features = false, features = ["microlp"] }
 
 # ML inference
-burn = { version = "0.20", default-features = false, features = ["ndarray", "autodiff"] }
+burn = { version = "0.22", default-features = false, features = ["std", "ndarray", "autodiff", "optim"] }
 
 # Kubernetes
-kube = { version = "3.1", features = ["runtime", "derive", "client", "rustls-tls", "admission", "ws", "unstable-runtime"] }
-k8s-openapi = { version = "0.27", features = ["v1_32"] }
-json-patch = "4"
-jsonptr = "0.7"
+kube = { version = "5.3", features = ["runtime", "derive", "client", "rustls-tls", "admission", "ws", "unstable-runtime"] }
+k8s-openapi = { version = "0.29", features = ["v1_33"] }
+json-patch = "6"
+jsonptr = "0.8"
 
 # Async runtime
 tokio = { version = "1.52", features = ["full"] }
@@ -132,7 +132,7 @@ tokio = { version = "1.52", features = ["full"] }
 crossbeam = "0.8"
 dashmap = "6.1"
 moka = { version = "0.12", features = ["future", "sync"] }
-parking_lot = "0.12"
+parking_lot = "0.13"
 once_cell = "1.21"
 
 # Serialization
@@ -155,13 +155,13 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 # OpenTelemetry
-opentelemetry = { version = "0.31", default-features = false, features = ["trace", "metrics"] }
-opentelemetry_sdk = { version = "0.31", features = ["rt-tokio"] }
-opentelemetry-otlp = { version = "0.31", features = ["grpc-tonic", "metrics", "trace"] }
-opentelemetry-prometheus = "0.31"
-opentelemetry-semantic-conventions = "0.31"
+opentelemetry = { version = "0.33", default-features = false, features = ["trace", "metrics"] }
+opentelemetry_sdk = { version = "0.33", features = ["rt-tokio"] }
+opentelemetry-otlp = { version = "0.33", features = ["grpc-tonic", "metrics", "trace"] }
+opentelemetry-prometheus = "0.33"
+opentelemetry-semantic-conventions = "0.33"
 prometheus = { version = "0.14", default-features = false }
-tracing-opentelemetry = "0.32"
+tracing-opentelemetry = "0.34"
 
 # gRPC
 tonic = { version = "0.14", features = ["tls-aws-lc", "transport"] }
@@ -172,7 +172,7 @@ prost-types = "0.14"
 
 # HTTP
 axum = "0.8"
-axum-server = { version = "0.8", features = ["tls-rustls"] }
+axum-server = { version = "0.9", features = ["tls-rustls"] }
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form", "query", "stream"] }
@@ -188,8 +188,8 @@ rcgen = { version = "0.14", features = ["aws_lc_rs", "pem", "x509-parser"] }
 x509-parser = { version = "0.18", features = ["verify"] }
 rustls-pemfile = "2.2"
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs"] }
-base64 = "0.22"
-pem = "3.0"
+base64 = "0.23"
+pem = "4.0"
 
 # Streaming
 tokio-stream = { version = "0.1", features = ["net"] }
@@ -219,7 +219,7 @@ ipnet = "2.11"
 rand = "0.10"
 
 # Auth
-jsonwebtoken = { version = "10", features = ["aws_lc_rs"] }
+jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }
 cedar-policy = "4"
 
 # URL parsing
@@ -236,11 +236,11 @@ git2 = "0.20"
 
 # File system
 walkdir = "2.5"
-dirs = "6"
+dirs = "7"
 
 # Dev dependencies
-mockall = "0.14"
-rstest = "0.26"
+mockall = "0.15"
+rstest = "0.29"
 tokio-test = "0.4"
 insta = "1.47"
 fake = { version = "5.1", features = ["derive"] }

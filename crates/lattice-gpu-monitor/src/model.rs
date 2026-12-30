@@ -9,8 +9,7 @@ use burn::nn::{
     gru::{Gru, GruConfig},
     Linear, LinearConfig,
 };
-use burn::tensor::backend::Backend;
-use burn::tensor::{ElementConversion, Tensor};
+use burn::tensor::{Device, Tensor};
 
 use crate::config::FEATURES_PER_GPU;
 
@@ -23,15 +22,15 @@ use crate::config::FEATURES_PER_GPU;
 ///
 /// FIPS note: uses ndarray backend (pure Rust math). No native BLAS.
 #[derive(Module, Debug)]
-pub struct GpuAnomalyModel<B: Backend> {
-    encoder: Gru<B>,
-    decoder: Gru<B>,
-    output_proj: Linear<B>,
+pub struct GpuAnomalyModel {
+    encoder: Gru,
+    decoder: Gru,
+    output_proj: Linear,
 }
 
-impl<B: Backend> GpuAnomalyModel<B> {
+impl GpuAnomalyModel {
     /// Create a new model for the given number of GPUs.
-    pub fn new(device: &B::Device, num_gpus: usize) -> Self {
+    pub fn new(device: &Device, num_gpus: usize) -> Self {
         let input_dim = num_gpus * FEATURES_PER_GPU;
         let hidden_dim = input_dim / 2; // Compression ratio 2:1
 
@@ -50,7 +49,7 @@ impl<B: Backend> GpuAnomalyModel<B> {
     ///
     /// Input shape: [batch=1, seq_len, input_dim]
     /// Returns: scalar MSE tensor
-    pub fn forward_loss(&self, input: Tensor<B, 3>) -> Tensor<B, 1> {
+    pub fn forward_loss(&self, input: Tensor<3>) -> Tensor<1> {
         let encoded = self.encoder.forward(input.clone(), None);
         let decoded = self.decoder.forward(encoded, None);
         let reconstructed = self.output_proj.forward(decoded);
@@ -62,8 +61,8 @@ impl<B: Backend> GpuAnomalyModel<B> {
     ///
     /// Input shape: [batch=1, seq_len, input_dim]
     /// Returns: scalar MSE between input and reconstruction
-    pub fn score(&self, input: Tensor<B, 3>) -> f32 {
-        self.forward_loss(input).into_scalar().elem::<f32>()
+    pub fn score(&self, input: Tensor<3>) -> f32 {
+        self.forward_loss(input).into_scalar::<f32>()
     }
 }
 
@@ -103,20 +102,17 @@ pub async fn detect_gpu_architecture(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use burn::backend::NdArray;
-
-    type TestBackend = NdArray;
 
     #[test]
     fn model_creates_successfully() {
         let device = Default::default();
-        let _model = GpuAnomalyModel::<TestBackend>::new(&device, 2);
+        let _model = GpuAnomalyModel::new(&device, 2);
     }
 
     #[test]
     fn model_produces_score() {
         let device = Default::default();
-        let model = GpuAnomalyModel::<TestBackend>::new(&device, 1);
+        let model = GpuAnomalyModel::new(&device, 1);
         let input_dim = FEATURES_PER_GPU;
         let seq_len = 10;
 
@@ -124,8 +120,8 @@ mod tests {
         let data: Vec<f32> = (0..seq_len * input_dim)
             .map(|i| (i as f32 * 0.01).sin())
             .collect();
-        let input = Tensor::<TestBackend, 1>::from_floats(data.as_slice(), &device)
-            .reshape([1, seq_len, input_dim]);
+        let input =
+            Tensor::<1>::from_floats(data.as_slice(), &device).reshape([1, seq_len, input_dim]);
 
         let score = model.score(input);
         // Score should be a non-negative number
@@ -136,7 +132,7 @@ mod tests {
     #[test]
     fn model_score_changes_with_different_inputs() {
         let device = Default::default();
-        let model = GpuAnomalyModel::<TestBackend>::new(&device, 1);
+        let model = GpuAnomalyModel::new(&device, 1);
         let input_dim = FEATURES_PER_GPU;
         let seq_len = 10;
 
@@ -145,9 +141,9 @@ mod tests {
             .map(|i| if i % 3 == 0 { 100.0 } else { 0.0 })
             .collect();
 
-        let normal_input = Tensor::<TestBackend, 1>::from_floats(normal.as_slice(), &device)
-            .reshape([1, seq_len, input_dim]);
-        let anomalous_input = Tensor::<TestBackend, 1>::from_floats(anomalous.as_slice(), &device)
+        let normal_input =
+            Tensor::<1>::from_floats(normal.as_slice(), &device).reshape([1, seq_len, input_dim]);
+        let anomalous_input = Tensor::<1>::from_floats(anomalous.as_slice(), &device)
             .reshape([1, seq_len, input_dim]);
 
         let normal_score = model.score(normal_input);
