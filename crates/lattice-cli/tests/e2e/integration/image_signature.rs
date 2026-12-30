@@ -134,7 +134,7 @@ async fn setup_cosign_infrastructure(kubeconfig: &str) -> Result<TestContext, St
     // against future cosign default changes and to keep the local-registry
     // layout obvious when debugging. `--tlog-upload=false` is mandatory:
     // we run no Rekor instance and the verify side passes
-    // `--insecure-ignore-tlog=true`.
+    // `--rekor-threshold=0`.
     //   --new-bundle-format=false   write the simple-signing layer, not a bundle
     //   --use-signing-config=false  required when new-bundle-format is false
     //   --tlog-upload=false         no Rekor (we have no transparency log)

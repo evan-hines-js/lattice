@@ -2,20 +2,20 @@
 # Lattice Operator image
 # =============================================================================
 # Builder: Debian slim (rust + go for helm).
-# Runtime: gcr.io/distroless/cc-debian12:nonroot.
+# Runtime: gcr.io/distroless/cc-debian13:nonroot.
 #
 # FIPS crypto comes from the operator binary itself (aws-lc-rs FIPS feature).
 # The runtime base is no longer FIPS-validated; the binary-level guarantee
 # remains.
 # =============================================================================
 
-ARG HELM_VERSION=4.1.1
-ARG COSIGN_VERSION=3.0.6
+ARG HELM_VERSION=4.3.3
+ARG COSIGN_VERSION=3.1.7
 
 # -----------------------------------------------------------------------------
 # Stage 1: build helm from source, fetch cosign
 # -----------------------------------------------------------------------------
-FROM golang:1.25-bookworm AS go-builder
+FROM golang:1.27-trixie AS go-builder
 
 ARG HELM_VERSION
 ARG COSIGN_VERSION
@@ -37,7 +37,7 @@ RUN ARCH=$(dpkg --print-architecture) && \
 # -----------------------------------------------------------------------------
 # Stage 2: build lattice-operator
 # -----------------------------------------------------------------------------
-FROM rust:1-slim-bookworm AS rust-builder
+FROM rust:1-slim-trixie AS rust-builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
@@ -78,7 +78,7 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
 # -----------------------------------------------------------------------------
 # Stage 3: runtime
 # -----------------------------------------------------------------------------
-FROM gcr.io/distroless/cc-debian12:nonroot
+FROM gcr.io/distroless/cc-debian13:nonroot
 
 COPY --from=rust-builder /usr/local/bin/lattice-operator /usr/local/bin/lattice-operator
 COPY --from=go-builder /usr/local/bin/helm /usr/local/bin/helm

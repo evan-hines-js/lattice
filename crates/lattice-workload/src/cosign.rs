@@ -34,7 +34,7 @@ pub async fn verify_image(image: &str, key_pem: &[u8], insecure: bool) -> Verify
     cmd.arg("verify")
         .arg("--key")
         .arg(keyfile.path())
-        .arg("--insecure-ignore-tlog=true")
+        .arg("--rekor-threshold=0")
         .arg("--insecure-ignore-sct=true")
         .arg("--output")
         .arg("json");
