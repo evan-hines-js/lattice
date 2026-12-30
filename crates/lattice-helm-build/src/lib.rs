@@ -186,14 +186,17 @@ pub fn ensure_resource(name: &str, resource: &Resource) -> Result<PathBuf> {
 
     eprintln!("cargo:warning=Downloading missing resource: {filename}");
 
+    // Beside its place first: what a download that stops leaves is no resource.
+    let part = path.with_extension("part");
     let output = Command::new("curl")
-        .args(["-sL", "-o", &path.to_string_lossy(), &url])
+        .args(["-fsSL", "--retry", "3", "-o", &part.to_string_lossy(), &url])
         .output()
         .map_err(|e| format!("curl {url}: {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("curl {url} failed: {stderr}"));
     }
+    std::fs::rename(&part, &path).map_err(|e| format!("rename {}: {e}", part.display()))?;
     Ok(path)
 }
 
