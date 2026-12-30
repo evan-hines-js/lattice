@@ -82,4 +82,4 @@ cargo test --features provider-e2e --test e2e unified_e2e -- --nocapture
 
 ## License
 
-See [LICENSE](LICENSE).
+GNU Affero General Public License v3.0 only (`AGPL-3.0-only`). See [LICENSE](LICENSE).
