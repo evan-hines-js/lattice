@@ -16,7 +16,11 @@ jobs:
       contents: read
       security-events: write
       pull-requests: write
-    uses: evan-hines-js/rust-pipeline/.github/workflows/update-watch.yml@15cf8d420178efd9502e262dd85c1c6341ce76fd
+    uses: evan-hines-js/rust-pipeline/.github/workflows/update-watch.yml@9c0dc125b92fc487d42e2bd16fef10f025eec0d7
+    with:
+      held: |
+        {"zip": {"below": "0.7.0", "why": "burn lists its Torch backend, which lattice does not build, and that asks for this version"},
+         "zstd-safe": {"below": "6.0.0", "why": "burn lists its Torch backend, which lattice does not build, and that asks for this version"}}
     secrets:
       AI_API_KEY: ${{ secrets.AI_API_KEY }}
       WATCH_READ_TOKEN: ${{ secrets.WATCH_READ_TOKEN }}
