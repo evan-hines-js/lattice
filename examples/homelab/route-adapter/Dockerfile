@@ -5,7 +5,7 @@ COPY Cargo.toml .
 COPY src/ src/
 RUN cargo build --release
 
-FROM alpine:3.20
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates
 COPY --from=builder /app/target/release/lattice-route-adapter /usr/local/bin/
 ENTRYPOINT ["lattice-route-adapter"]
